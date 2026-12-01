@@ -17,3 +17,34 @@ class RunState(StrEnum):
 class Verdict(StrEnum):
     APPROVE = "approve"
     REJECT = "reject"
+
+
+class MeterSetState(StrEnum):
+    STITCHED = "stitched"
+    SUSPENDED = "suspended"
+
+
+class NoticeState(StrEnum):
+    HELD = "held"            # detected but the batch cannot be stitched yet
+    ISSUED = "issued"        # sent for handoff, awaiting a signature
+    SIGNED = "signed"        # signed off by the outgoing shift
+    WITHDRAWING = "withdrawing"  # signed but invalidated; awaiting successor
+    WITHHELD = "withheld"    # blocked by an overlapping withdrawing window
+    REVOKED = "revoked"      # terminal: unsigned invalid or confirmed withdrawal
+
+
+class NoticeEvent(StrEnum):
+    CREATED = "created"
+    ISSUED = "issued"
+    HELD = "held"
+    WITHHELD = "withheld"
+    SIGNED = "signed"
+    WITHDRAWAL_REQUESTED = "withdrawal_requested"
+    WITHDRAWAL_CONFIRMED = "withdrawal_confirmed"
+    WITHDRAWAL_REJECTED = "withdrawal_rejected"
+    REVOKED = "revoked"
+
+
+class SyncStatus(StrEnum):
+    ACTIVE = "active"
+    SUPERSEDED = "superseded"

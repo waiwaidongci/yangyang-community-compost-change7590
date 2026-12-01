@@ -55,6 +55,24 @@ curl --fail http://127.0.0.1:18299/api/auth/login \
 
 验证时可将额度设为 0、1、4，确认耗用数及未派发量；以固定无变化输入检查零候选行为；打乱行顺序并重新计算可比较断点槽号，移除任何中间槽号可复核间断处理。
 
+## 换表后的多套日志对齐与变点交班
+
+更换堆肥棚计量表后，新表与旧表各自从本地计数器编号，重叠时段的槽号对不上。`/api/meter-sets` 工作流按对时记录把多套日志拼回一条连续规范序列，再决定哪些变点可以交班。规则全部落在可单测的纯领域模块 `backend/src/domain/meters.py` 与 `change_notice.py`，不依赖数据库。
+
+1. 分析员 `POST /api/meter-sets` 提交多套 `meters`（每套含 `meter_id`、该表物理允许的整槽 `allowed_offsets`、本地读数）和可选 `time_syncs` 对时锚点。
+2. 对齐只保留同时满足全部对时锚点、且映射后铺满**无空缺**规范序列的偏移；同槽的多表读数按算术均值合并。拼不成、无满足锚点的偏移、或偏移不唯一（歧义）一律置为 `suspended` 挂起，不发任何变点。
+3. 所有检测器共用同一规范槽坐标系、同一 scout/hold-out 划分和同一索引原点，并只在每套表前后窗口都完整的共同区间内定位，因此同一物理阶跃在各表落到同一槽位。峰位取高分平台的强度加权质心，对平台内单槽噪声不敏感。
+4. 只有**每套表与拼接日志都检出同槽、同主通道、同方向**的变点才进入 `consensus` 并发交班；单表独有的变化保留在 `boundaries` 但不发单。
+5. 晚到的对时记录经 `POST /api/meter-sets/{id}/time-syncs/replacement` 获准后，旧对时记录标记 `superseded`，原始读数照原样回读并整体重算，对时历史可在 `GET .../time-syncs` 追溯。
+
+单据（`change_notices`）生命周期由状态机约束，动作接口在 `/api/meter-sets/{id}/notices` 下：
+
+- `held`：批次挂起、尚未拼成时的占位，不发交班；
+- `issued`：共识变点已发交班、待签收；签收走 `.../sign`，成为 `signed`；
+- 重算后失效的未签收单直接置 `revoked`；已签收单先转 `withdrawing`，等接班人 `.../withdrawal/confirm` 或 `.../reject`；
+- 撤回待确认期间，仅与旧窗口重叠的新变点置 `withheld` 暂缓，不重叠的照常 `issued`；确认撤回后被暂缓单自动释放，驳回撤回则原签收单恢复、重叠单继续暂缓；
+- 签收与对时更正在库内以行锁串行，`confirmed_at` 记录先后，按确认先后裁决。每个状态迁移都追加一条 `notice_events` 历史。
+
 ## 观测与算法
 
 每行均需提供批次内唯一的 `id`。范围、参数默认值和错误由 `/api/workflow` 与 API 共同约束。
@@ -70,10 +88,10 @@ curl --fail http://127.0.0.1:18299/api/auth/login \
 
 ## 源码
 
-- `backend/src/domain/` 定义观测、算法、复核门槛和样本。
-- `backend/src/routes/`、`schemas/`、`services/`、`models/` 分别处理 HTTP、数据结构、业务和查询。
+- `backend/src/domain/` 定义观测、算法、复核门槛和样本。`meters.py` 负责多表整槽偏移对齐、同槽均值拼接与跨表共识变点；`change_notice.py` 是交班单据的纯状态机（挂起、签收、撤回、暂缓、释放）。
+- `backend/src/routes/`、`schemas/`、`services/`、`models/` 分别处理 HTTP、数据结构、业务和查询。多表工作流的路由为 `routes/meter_sets.py` 与 `routes/notices.py`，表结构见迁移 `migrations/002_meter_sets.sql`。
 - `backend/src/worker.py` 执行后台任务。PostgreSQL 保存队列和领取租约，Redis 加速唤醒并执行请求配额。
-- `backend/migrations/` 保存数据库约束。角色、作业状态及审核枚举同时见 `backend/src/enums.py`。
+- `backend/tests/` 为纯领域与 OpenAPI 冒烟测试（无需数据库），用 `python -m pytest tests/` 运行。
 
 本地开发可在宿主机运行 Python 3.11。安装 `backend/requirements.txt` 并设置 `DATABASE_URL`、`REDIS_URL`、`JWT_SECRET` 后，在 `backend/` 执行 `uvicorn src.app:app` 及 `python -m src.worker`。也可以直接通过 Compose 验证完整工作流。
 

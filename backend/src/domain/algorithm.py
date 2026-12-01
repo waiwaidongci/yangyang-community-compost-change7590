@@ -49,6 +49,7 @@ def shift_fields(rows, discovery, confirmation, index, radius):
         "window_start_slot": rows[index - radius]["slot"],
         "window_end_slot": rows[index + radius - 1]["slot"],
         "dominant_reading": SIGNALS[primary],
+        "direction": int(np.sign(discovery[index, primary])),
         "confirmed": bool(confirmed),
         "confirmation_strength": number(np.linalg.norm(confirmation[index])),
     }
@@ -76,7 +77,8 @@ def evaluate(rows, params):
     }
     confirmed_count = sum(event["confirmed"] for event in shifts.values())
     empty_fields = dict.fromkeys((
-        "boundary_slot", "window_start_slot", "window_end_slot", "dominant_reading", "confirmation_strength"
+        "boundary_slot", "window_start_slot", "window_end_slot",
+        "dominant_reading", "direction", "confirmation_strength",
     ))
     empty_fields["confirmed"] = False
     return {
